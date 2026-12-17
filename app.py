@@ -33,7 +33,8 @@ def process_file(path, conn):
             if parsed_record[0] is None:
                 continue
             conn.execute('INSERT OR IGNORE INTO records VALUES (?, ?, ?)', parsed_record)
-        conn.commit()
+        results = conn.commit()
+        print(f"commit results ==> :{results}")
 
 
 def ingest(paths, db):
@@ -43,13 +44,52 @@ def ingest(paths, db):
             for path in paths:
                 pool.submit(process_file, path, conn).result()
 
+def get_summary(db):
+
+    query = """
+                WITH total_count AS (
+                    SELECT status, COUNT(*) AS total_count
+                    FROM records
+                ),
+                total_info AS (
+                    SELECT COUNT(status) AS total_info
+                    FROM records
+                    WHERE status = 'INFO'
+                ),
+                total_errors AS (
+                    SELECT COUNT(status) AS total_errors
+                    FROM records
+                    WHERE status = 'ERROR'
+                ),
+                total_timeout AS (
+                    SELECT COUNT(status) AS total_timeout
+                    FROM records
+                    WHERE status = 'TIMEOUT'
+                )
+                SELECT
+                    total_count.total_count,
+                    total_info.total_info,
+                    total_errors.total_errors,
+                    total_timeout.total_timeout
+                FROM
+                    total_count,
+                    total_info,
+                    total_errors,
+                    total_timeout
+            """
+    with sqlite3.connect(db) as conn:
+        results = conn.execute(query).fetchone()
+        
+        return results[0], results[1], results[2], results[3]
+
 
 def create_app(db):
     app = Flask(__name__)
 
     @app.get('/summary')
     def summary():
-        return jsonify(total=0, info=0, errors=0, timeouts=0)  # TODO
+        total, total_info, total_errors, total_timeouts = get_summary(db)
+        return jsonify(total=total, info=total_info, errors=total_errors, timeouts=total_timeouts)  # TODO
 
     return app
 
