@@ -23,8 +23,3 @@ def test_parse_line_invalid(caplog):
         assert record_id == None
         assert status == None
         assert message == None
-
-
-def test_():
-    pass
-    

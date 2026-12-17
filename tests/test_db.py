@@ -1,4 +1,3 @@
-# test_db.py
 import sqlite3
 import pytest
 from db import insert_record, get_summary
@@ -26,7 +25,6 @@ def test_insert_valid_record(db_conn):
 
     assert cursor.fetchone() == record
 
-
 def test_duplicate_primary_key_ignored(db_conn):
     record_1 = (1, "INFO", "This is an info message")
     record_2 = (1, "TIMEOUT", "This is Duplicate ID message")
@@ -38,7 +36,6 @@ def test_duplicate_primary_key_ignored(db_conn):
     cursor.execute("SELECT * FROM records WHERE status='TIMEOUT'")
 
     assert cursor.fetchone() is None
-
 
 def test_invalid_status_ignored(db_conn):
     record = (12, "WARNING", "This is a WARNING message")

@@ -2,14 +2,12 @@
 import argparse
 import glob
 import logging
-import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from flask import Flask, jsonify
 from db import get_db_connection, init_db, get_summary, insert_record
 
 logging.basicConfig(level=logging.INFO)
-
 
 def create_app(db):
     app = Flask(__name__)
@@ -56,7 +54,6 @@ def ingest(paths, db):
         for path in paths:
             pool.submit(process_file, path, db).result()
 
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('command', choices=['ingest', 'serve'])
@@ -76,7 +73,6 @@ def main():
     else:
         init_db(get_db_connection(args.db))
         create_app(args.db).run(host='127.0.0.1', port=8000)
-
 
 if __name__ == '__main__':
     main()
