@@ -10,21 +10,51 @@ from flask import Flask, jsonify
 logging.basicConfig(level=logging.INFO)
 
 
-def init_db(db):
-    with sqlite3.connect(db) as conn:
-        conn.execute('CREATE TABLE IF NOT EXISTS records (id INTEGER PRIMARY KEY, status TEXT NOT NULL CHECK(status IN (\'INFO\', \'ERROR\', \'TIMEOUT\')), message TEXT NOT NULL)')
+def get_summary(db):
+    query = """
+                WITH total_count AS (
+                    SELECT status, COUNT(*) OVER() AS total_count
+                    FROM records
+                ),
+                total_info AS (
+                    SELECT *, COUNT(status) FILTER(WHERE status='INFO') OVER() AS total_info
+                    FROM total_count
+                ),
+                total_errors AS (
+                    SELECT *, COUNT(status) FILTER(WHERE status='ERROR') OVER() AS total_error
+                    FROM total_info
+                ),
+                total_timeout AS (
+                    SELECT *, COUNT(status) FILTER(WHERE status='TIMEOUT') OVER() AS total_timeout
+                    FROM total_errors
+                )
+                SELECT total_count, total_info, total_error, total_timeout FROM total_timeout
+            """
+    with get_db_connection(db) as conn:
+        results = conn.execute(query).fetchone()        
+        return results[0], results[1], results[2], results[3]
 
+
+def create_app(db):
+    app = Flask(__name__)
+
+    @app.route("/")
+    def home():
+        return "Home Page"
+
+    @app.get('/summary')
+    def summary():
+        total, total_info, total_errors, total_timeouts = get_summary(db)
+        return jsonify(total=total, info=total_info, errors=total_errors, timeouts=total_timeouts)
+    return app
 
 def parse_line(line):
     try:
         record_id, status, message = line.split('|')
         return int(record_id), status.strip(), message
     except ValueError:
-        logging.error(f"Failed to parse line: {line.strip()}")
-        logging.info(f"Skipping broken record: {line.strip()}")
+        logging.info(f"[+] Failed to parse line: {line.strip()}. Skipping broken record.")
         return None, None, None
-    
-
 
 def process_file(path, conn):
     with open(path, encoding='utf-8') as file:
@@ -33,65 +63,23 @@ def process_file(path, conn):
             if parsed_record[0] is None:
                 continue
             conn.execute('INSERT OR IGNORE INTO records VALUES (?, ?, ?)', parsed_record)
-        results = conn.commit()
-        print(f"commit results ==> :{results}")
+        conn.commit()
 
+def get_db_connection(db):
+    conn = sqlite3.connect(db, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_db(db):
+    with get_db_connection(db) as conn:
+        conn.execute('CREATE TABLE IF NOT EXISTS records (id INTEGER PRIMARY KEY, status TEXT NOT NULL CHECK(status IN (\'INFO\', \'ERROR\', \'TIMEOUT\')), message TEXT NOT NULL)')
 
 def ingest(paths, db):
     init_db(db)
-    with sqlite3.connect(db,check_same_thread = False) as conn:
+    with get_db_connection(db) as conn:
         with ThreadPoolExecutor(max_workers=5 ) as pool:
             for path in paths:
                 pool.submit(process_file, path, conn).result()
-
-def get_summary(db):
-
-    query = """
-                WITH total_count AS (
-                    SELECT status, COUNT(*) AS total_count
-                    FROM records
-                ),
-                total_info AS (
-                    SELECT COUNT(status) AS total_info
-                    FROM records
-                    WHERE status = 'INFO'
-                ),
-                total_errors AS (
-                    SELECT COUNT(status) AS total_errors
-                    FROM records
-                    WHERE status = 'ERROR'
-                ),
-                total_timeout AS (
-                    SELECT COUNT(status) AS total_timeout
-                    FROM records
-                    WHERE status = 'TIMEOUT'
-                )
-                SELECT
-                    total_count.total_count,
-                    total_info.total_info,
-                    total_errors.total_errors,
-                    total_timeout.total_timeout
-                FROM
-                    total_count,
-                    total_info,
-                    total_errors,
-                    total_timeout
-            """
-    with sqlite3.connect(db) as conn:
-        results = conn.execute(query).fetchone()
-        
-        return results[0], results[1], results[2], results[3]
-
-
-def create_app(db):
-    app = Flask(__name__)
-
-    @app.get('/summary')
-    def summary():
-        total, total_info, total_errors, total_timeouts = get_summary(db)
-        return jsonify(total=total, info=total_info, errors=total_errors, timeouts=total_timeouts)  # TODO
-
-    return app
 
 
 def main():
