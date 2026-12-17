@@ -12,26 +12,34 @@ logging.basicConfig(level=logging.INFO)
 
 def init_db(db):
     with sqlite3.connect(db) as conn:
-        conn.execute('CREATE TABLE IF NOT EXISTS records (id TEXT, status TEXT, message TEXT)')
+        conn.execute('CREATE TABLE IF NOT EXISTS records (id INTEGER PRIMARY KEY, status TEXT NOT NULL CHECK(status IN (\'INFO\', \'ERROR\', \'TIMEOUT\')), message TEXT NOT NULL)')
 
 
 def parse_line(line):
-    record_id, status, message = line.strip().split('|')
-    return record_id, status, message
+    try:
+        record_id, status, message = line.split('|')
+        return int(record_id), status.strip(), message
+    except ValueError:
+        logging.error(f"Failed to parse line: {line.strip()}")
+        logging.info(f"Skipping broken record: {line.strip()}")
+        return None, None, None
+    
 
 
 def process_file(path, conn):
     with open(path, encoding='utf-8') as file:
-        for line in file:
-            record = parse_line(line)
-            conn.execute('INSERT INTO records VALUES (?, ?, ?)', record)
-    conn.commit()
+        for record in file:
+            parsed_record = parse_line(record)
+            if parsed_record[0] is None:
+                continue
+            conn.execute('INSERT OR IGNORE INTO records VALUES (?, ?, ?)', parsed_record)
+        conn.commit()
 
 
 def ingest(paths, db):
     init_db(db)
-    with sqlite3.connect(db) as conn:
-        with ThreadPoolExecutor(max_workers=5) as pool:
+    with sqlite3.connect(db,check_same_thread = False) as conn:
+        with ThreadPoolExecutor(max_workers=5 ) as pool:
             for path in paths:
                 pool.submit(process_file, path, conn).result()
 
