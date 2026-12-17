@@ -6,15 +6,22 @@ def get_db_connection(db):
     conn.row_factory = sqlite3.Row
     return conn
 
-def init_db(db):
-    with get_db_connection(db) as conn:
-        conn.execute('CREATE TABLE IF NOT EXISTS records (id INTEGER PRIMARY KEY, status TEXT NOT NULL CHECK(status IN (\'INFO\', \'ERROR\', \'TIMEOUT\')), message TEXT NOT NULL)')
+def init_db(conn):
+    query = """
+        CREATE TABLE IF NOT EXISTS records (
+            id INTEGER PRIMARY KEY,
+            status TEXT NOT NULL CHECK(status IN ('INFO', 'ERROR', 'TIMEOUT')),
+            message TEXT NOT NULL
+        )
+    """
+
+    conn.execute(query)
 
 def insert_record(record, conn):
     conn.execute('INSERT OR IGNORE INTO records VALUES (?, ?, ?)', record)
     conn.commit()
 
-def get_summary(db):
+def get_summary(conn):
     query = """
                 WITH total_count AS (
                     SELECT status, COUNT(*) OVER() AS total_count
@@ -34,6 +41,7 @@ def get_summary(db):
                 )
                 SELECT total_count, total_info, total_error, total_timeout FROM total_timeout
             """
-    with get_db_connection(db) as conn:
-        results = conn.execute(query).fetchone()        
-        return results[0], results[1], results[2], results[3]
+
+    results = conn.execute(query).fetchone()        
+    results = results if results else (0, 0, 0, 0)
+    return results[0], results[1], results[2], results[3] 

@@ -20,8 +20,18 @@ def create_app(db):
 
     @app.get('/summary')
     def summary():
-        total, total_info, total_errors, total_timeouts = get_summary(db)
-        return jsonify(total=total, info=total_info, errors=total_errors, timeouts=total_timeouts)
+        total, total_info, total_errors, total_timeouts = get_summary(get_db_connection(db))
+
+        return jsonify({
+            "status": "success",
+            "summary": {
+                "total": total,
+                "INFO": total_info,
+                "ERROR": total_errors,
+                "TIMEOUT": total_timeouts,
+            },
+        }), 200
+        
     return app
 
 def parse_line(line):
@@ -32,20 +42,19 @@ def parse_line(line):
         logging.info(f"[+] Failed to parse line: {line.strip()}. Skipping broken record.")
         return None, None, None
 
-def process_file(path, conn):
+def process_file(path, db):
     with open(path, encoding='utf-8') as file:
         for record in file:
             parsed_record = parse_line(record)
             if parsed_record[0] is None:
                 continue
-            insert_record(parsed_record, conn)
+            insert_record(parsed_record, get_db_connection(db))
 
 def ingest(paths, db):
-    init_db(db)
-    with get_db_connection(db) as conn:
-        with ThreadPoolExecutor(max_workers=5 ) as pool:
-            for path in paths:
-                pool.submit(process_file, path, conn).result()
+    init_db(get_db_connection(db))
+    with ThreadPoolExecutor(max_workers=5 ) as pool:
+        for path in paths:
+            pool.submit(process_file, path, db).result()
 
 
 def main():
@@ -65,7 +74,7 @@ def main():
                 paths.append(p)
         ingest(paths, args.db)
     else:
-        init_db(args.db)
+        init_db(get_db_connection(args.db))
         create_app(args.db).run(host='127.0.0.1', port=8000)
 
 
